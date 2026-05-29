@@ -1,0 +1,394 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Umm kingdom europe</title>
+
+<link rel="stylesheet" href="https://unpkg.com/leaflet/dist/leaflet.css"/>
+
+<style>
+html, body {
+    margin: 0;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background: #050a0f;
+    font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+}
+
+#map {
+    width: 100%;
+    height: 100%;
+}
+
+.topbar {
+    position: absolute;
+    top: 15px;
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 1000;
+    background: rgba(10, 16, 26, 0.9);
+    padding: 10px 40px;
+    border-radius: 30px;
+    color: white;
+    font-size: 24px;
+    font-weight: bold;
+    border: 1px solid #00d4ff;
+    box-shadow: 0 0 15px rgba(0,212,255,0.2);
+    letter-spacing: 1px;
+}
+
+.panel {
+    position: absolute;
+    top: 15px;
+    left: 15px;
+    width: 280px;
+    z-index: 1000;
+    background: rgba(10, 16, 26, 0.95);
+    border-radius: 16px;
+    padding: 20px;
+    color: white;
+    border: 1px solid rgba(255,255,255,0.1);
+    box-shadow: 0 4px 30px rgba(0, 0, 0, 0.5);
+}
+
+.panel h3 {
+    margin: 0 0 15px 0;
+    font-size: 18px;
+    color: #00d4ff;
+    text-transform: uppercase;
+}
+
+.stat {
+    margin: 12px 0;
+    font-size: 16px;
+    display: flex;
+    justify-content: space-between;
+}
+
+.stat span {
+    font-weight: bold;
+}
+
+.slider-container {
+    margin-top: 20px;
+    padding-top: 15px;
+    border-top: 1px solid rgba(255,255,255,0.1);
+}
+
+.slider-container label {
+    font-size: 14px;
+    color: #ccc;
+    display: block;
+    margin-bottom: 5px;
+}
+
+input[type=range] {
+    width: 100%;
+    background: #222;
+    accent-color: #00d4ff;
+}
+
+.country-label {
+    background: rgba(0, 0, 0, 0.75);
+    border: 1px solid rgba(255,255,255,0.2);
+    color: white;
+    font-weight: bold;
+    font-size: 11px;
+    padding: 2px 6px;
+    border-radius: 4px;
+    pointer-events: none;
+}
+
+.leaflet-tooltip {
+    background: transparent;
+    border: none;
+    box-shadow: none;
+}
+
+.instructions {
+    position: absolute;
+    bottom: 20px;
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 1000;
+    background: rgba(0,0,0,0.8);
+    color: #fff;
+    padding: 8px 20px;
+    border-radius: 20px;
+    font-size: 13px;
+    pointer-events: none;
+}
+</style>
+</head>
+
+<body>
+
+<div class="topbar">🌍 DUMMYNATION REAL-TIME</div>
+
+<div class="panel">
+    <h3>Your Empire</h3>
+    <div class="stat">💰 Liquidity: <span id="gold" style="color: #ffd700;">$1,000</span></div>
+    <div class="stat">📈 Income/s: <span id="income" style="color: #00ff99;">+$10</span></div>
+    <div class="stat">⚔ Total Army: <span id="army" style="color: #ff4444;">15,000</span></div>
+    <div class="stat">🏰 Provinces: <span id="territories">1</span></div>
+    
+    <div class="slider-container">
+        <label for="militaryBudget">Recruitment Spending: <span id="budgetValue">30</span>%</label>
+        <input type="range" id="militaryBudget" min="0" max="100" value="30">
+    </div>
+</div>
+
+<div class="instructions">Click on any adjacent or foreign country to initiate real-time invasion</div>
+
+<div id="map"></div>
+
+<script src="https://unpkg.com/leaflet/dist/leaflet.js"></script>
+
+<script>
+// Global Game State
+let playerData = {
+    gold: 1000,
+    army: 15000,
+    budgetPercent: 0.30
+};
+
+const map = L.map('map', {
+    zoomControl: true,
+    attributionControl: false
+}).setView([50, 15], 4);
+
+// Flat dark terrain canvas to give an authentic strategy room aesthetic
+L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
+    maxZoom: 18
+}).addTo(map);
+
+const countries = [];
+let selectedTarget = null;
+
+// Design Colors
+const playerColor = "#00ff99";
+const enemyColor = "#ff4444";
+const neutralColor = "#a0aab5";
+
+function getStyle(owner) {
+    if (owner === "player") {
+        return { color: playerColor, weight: 2, fillColor: playerColor, fillOpacity: 0.4 };
+    } else if (owner === "neutral") {
+        return { color: "#334455", weight: 1, fillColor: neutralColor, fillOpacity: 0.2 };
+    } else {
+        // Different colors for independent AI empires
+        return { color: enemyColor, weight: 2, fillColor: enemyColor, fillOpacity: 0.35 };
+    }
+}
+
+// Load World Database
+fetch('https://raw.githubusercontent.com/johan/world.geo.json/master/countries.geo.json')
+.then(res => res.json())
+.then(data => {
+
+    const europeCountries = [
+        "France","Germany","Spain","Portugal","Italy","United Kingdom",
+        "Ireland","Belgium","Netherlands","Luxembourg","Switzerland",
+        "Austria","Poland","Czech Republic","Slovakia","Hungary",
+        "Romania","Bulgaria","Greece","Norway","Sweden","Finland",
+        "Denmark","Ukraine","Belarus","Lithuania","Latvia",
+        "Estonia","Croatia","Bosnia and Herzegovina","Serbia",
+        "Montenegro","Albania","North Macedonia","Slovenia","Moldova"
+    ];
+
+    const filtered = {
+        type: "FeatureCollection",
+        features: data.features.filter(f => europeCountries.includes(f.properties.name))
+    };
+
+    L.geoJSON(filtered, {
+        style: function(feature) {
+            return getStyle("neutral");
+        },
+        onEachFeature: function(feature, layer) {
+            layer.name = feature.properties.name;
+            
+            // Dummynation styles initialization
+            // Pick Germany as random initial starter country for player setup
+            if(layer.name === "Germany") {
+                layer.owner = "player";
+                layer.army = playerData.army;
+                layer.economy = 250; // Resource size
+            } else {
+                layer.owner = Math.random() > 0.4 ? "neutral" : "ai_" + layer.name.replace(/\s+/g, '');
+                layer.army = Math.floor(Math.random() * 8000) + 2000;
+                layer.economy = Math.floor(Math.random() * 150) + 50; 
+            }
+
+            layer.setStyle(getStyle(layer.owner));
+            countries.push(layer);
+
+            // Real-Time dynamically updated label tooltips
+            layer.bindTooltip("", {
+                permanent: true,
+                direction: "center",
+                className: "country-label"
+            });
+            updateTooltip(layer);
+
+            layer.on('click', () => {
+                if(layer.owner !== "player") {
+                    selectedTarget = layer;
+                }
+            });
+        }
+    }).addTo(map);
+
+    // Bootstrap Game Loop Tick Engine
+    setInterval(gameTick, 200); // 5 frames per second computation rule
+});
+
+function updateTooltip(layer) {
+    let details = `${layer.name}<br>⚔ ${Math.floor(layer.army)}`;
+    if(layer.attacking) {
+        details += `<br><span style="color:#ff3333;font-size:9px;">WAR</span>`;
+    }
+    layer.setTooltipContent(details);
+}
+
+// UI Event Handling
+const budgetSlider = document.getElementById("militaryBudget");
+budgetSlider.addEventListener("input", (e) => {
+    let val = e.target.value;
+    document.getElementById("budgetValue").innerText = val;
+    playerData.budgetPercent = val / 100;
+});
+
+// Game Loop Engine 
+function gameTick() {
+    let totalIncome = 0;
+    let ownedCount = 0;
+    let runningPlayerArmy = 0;
+
+    // Calculate baseline incomes 
+    countries.forEach(c => {
+        if(c.owner === "player") {
+            totalIncome += c.economy * 0.1; 
+            ownedCount++;
+        } else if (c.owner !== "neutral") {
+            // AI Passive Economy Generation
+            c.army += (c.economy * 0.02);
+            c.economy += 0.05; // Growth scaling
+        }
+        
+        // Minor natural passive draft growth across neutrals
+        if (c.owner === "neutral") {
+            c.army += 0.5;
+        }
+    });
+
+    // Process Player Liquidity Balance
+    playerData.gold += totalIncome;
+    let spentOnMilitary = totalIncome * playerData.budgetPercent;
+    
+    // Add drafted units to player pool
+    // 1 Gold = 1 Drafted Soldier unit
+    let newSoldiers = spentOnMilitary; 
+    
+    // Distribute newly recruited soldiers to player pools evenly
+    if (ownedCount > 0) {
+        countries.forEach(c => {
+            if(c.owner === "player") {
+                c.army += (newSoldiers / ownedCount);
+                runningPlayerArmy += c.army;
+            }
+        });
+    }
+
+    playerData.army = runningPlayerArmy;
+
+    // Process War Operations Engine
+    if (selectedTarget) {
+        processInvasionTick(selectedTarget);
+    }
+
+    // Process Dynamic AI Geopolitical Invasions
+    processAILogic();
+
+    // Refresh UI Graphics
+    document.getElementById("gold").innerText = `$${Math.floor(playerData.gold).toLocaleString()}`;
+    document.getElementById("income").innerText = `+$${Math.floor(totalIncome).toLocaleString()}/s`;
+    document.getElementById("army").innerText = Math.floor(playerData.army).toLocaleString();
+    document.getElementById("territories").innerText = ownedCount;
+
+    countries.forEach(c => updateTooltip(c));
+}
+
+// Real-Time Fluid War Calculations
+function processInvasionTick(target) {
+    // Find player border country with largest deployment pool to simulate active frontline pushes
+    let attackerSource = null;
+    let maxPool = 0;
+    countries.forEach(c => {
+        if(c.owner === "player" && c.army > maxPool) {
+            maxPool = c.army;
+            attackerSource = c;
+        }
+    });
+
+    if(!attackerSource || attackerSource.army < 500) {
+        selectedTarget = null; // No available army resource remaining
+        return;
+    }
+
+    target.attacking = true;
+
+    // Commencing front attrition operations
+    let combatPowerPlayer = Math.min(attackerSource.army * 0.08, 1200);
+    let combatPowerTarget = Math.min(target.army * 0.08, 1200);
+
+    attackerSource.army -= combatPowerTarget * 0.8; // Defense modifier advantages
+    target.army -= combatPowerPlayer;
+
+    // Safety checks
+    if(attackerSource.army < 0) attackerSource.army = 0;
+
+    // Capture success condition
+    if (target.army <= 0) {
+        target.owner = "player";
+        target.army = attackerSource.army * 0.3; // Split operational reserve into captured land
+        attackerSource.army *= 0.7;
+        target.attacking = false;
+        target.setStyle(getStyle("player"));
+        selectedTarget = null; // Sector secured
+    }
+}
+
+// Ultra Realistic Aggressive AI Module
+function processAILogic() {
+    countries.forEach(aiCountry => {
+        if(aiCountry.owner === "neutral" || aiCountry.owner === "player") return;
+
+        // Run randomized aggressive expansion tests
+        if(Math.random() > 0.96) {
+            // Find weakest global neighbor target asset
+            let targetCandidates = countries.filter(c => c.owner !== aiCountry.owner && c.army < aiCountry.army * 0.75);
+            if(targetCandidates.length > 0) {
+                let weakTarget = targetCandidates[Math.floor(Math.random() * targetCandidates.length)];
+                
+                // Drain dynamic combat engagement
+                let structuralDamage = aiCountry.army * 0.15;
+                weakTarget.army -= structuralDamage;
+                aiCountry.army -= structuralDamage * 0.6; // Simulating offensive line loss
+
+                if(weakTarget.army <= 0) {
+                    weakTarget.owner = aiCountry.owner;
+                    weakTarget.army = aiCountry.army * 0.25;
+                    aiCountry.army *= 0.75;
+                    weakTarget.setStyle(getStyle(aiCountry.owner));
+                }
+            }
+        }
+    });
+}
+</script>
+
+</body>
+</html>
